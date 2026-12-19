@@ -4,14 +4,18 @@ import {
 } from 'orca'
 
 type Connection = { id: string; name: string }
-type Session = { id: string; title: string; detail: string }
+type Session = { id: string; kind: 'chat' | 'terminal'; title: string; detail: string }
 type Status = { text: string; target: { environment: string; id: string } | null }
-type Setup = { connections: Connection[]; playbackMac: string; environment: string; id?: string; status: Status }
+type Setup = {
+  connections: Connection[]; playbackMac: string; autoInstructions: boolean
+  environment: string; id?: string; status: Status
+}
 type SessionList = { sessions: Session[]; truncated: boolean }
 type StartResult = { started?: boolean; message?: string }
 
 const connections = atom<Connection[]>([])
 const playbackMac = atom('This Mac')
+const autoInstructions = atom(false)
 const sessionLists = atom<Record<string, Session[]>>({})
 const environment = atom('local')
 const selected = atom('')
@@ -56,6 +60,7 @@ async function loadPanel() {
   const result = await plugin.request('voice.connections', {}, { signal }) as Setup
   set(connections, result.connections)
   set(playbackMac, result.playbackMac)
+  set(autoInstructions, result.autoInstructions)
   set(selected, result.id ?? '')
   if (!statusReceived) set(status, result.status)
   await showSessions(result.environment)
@@ -74,7 +79,7 @@ function start() {
   return act(async () => {
     const id = read(selected)
     const result = await plugin.request('voice.select', { id, environment: read(environment) }, { signal }) as StartResult
-    if (!result.started) set(notice, result.message ?? 'Could not start Voice Exchange.')
+    if (result.message || !result.started) set(notice, result.message ?? 'Could not start Voice Exchange.')
   })
 }
 
@@ -146,6 +151,8 @@ export default function Panel() {
           <Button icon="play" variant="solid" disabled={pending} onPress={start}>
             {active.target ? 'Switch to selected session' : 'Start reading'}
           </Button>
+          {read(autoInstructions) && selectedSession.kind === 'chat' &&
+            <Text size="sm" muted>Sends the voice format to this chat if needed.</Text>}
         </Stack>
       ) : (
         <Text size="sm" muted>{active.target ? 'Choose another session to switch.' : 'Choose a session below, then start reading.'}</Text>

@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 const exec = promisify(execFile)
 const interval = 4000
 const defaultCli = '/Applications/Orca.app/Contents/Resources/bin/orca'
+export const voiceInstructions = 'For future replies in this conversation, start with 🔊 followed by a space and one short Japanese line safe to read aloud. Put details on the following lines. Keep private information, commands, paths, and URLs out of the spoken line. For this setup message, reply only with “Voice format ready.” without the marker. No tools are needed.'
 const bareId = (id) => (typeof id === 'string' ? id.replace(/^orca_session_id:/, '') : '')
 const validId = (id) => typeof id === 'string' && /^[a-zA-Z0-9._-]{1,160}$/.test(id)
 const validEnvironment = (name) => typeof name === 'string' && name.length > 0 &&
@@ -46,6 +47,7 @@ export async function listSessions(environment, signal) {
     const kind = agent.kind === 'chat' ? 'Chat' : 'Terminal'
     sessions.set(id, {
       id,
+      kind: agent.kind,
       title: label(agent.title) || label(agent.agent) || kind,
       detail: [label(agent.repo), label(agent.workspace), kind].filter(Boolean).join(' · '),
       updatedAt: Number.isFinite(agent.updatedAt) ? agent.updatedAt : 0
@@ -91,22 +93,57 @@ export function observation(place, page) {
   return { key, spoken, replyKey, hasUser: user >= 0 }
 }
 
-export async function readTarget(target, signal) {
-  const command = async (verb, extra = []) => {
-    const result = await callCli([
-      'agent', verb, 'orca_session_id:' + target.id, '--environment', target.environment, ...extra
-    ], signal)
-    if (bareId(result.orcaSessionId) !== target.id) throw Error()
-    return result
-  }
-  const summary = await command('show')
+function agentArgs(target, verb, extra = []) {
+  return ['agent', verb, 'orca_session_id:' + target.id, '--environment', target.environment, ...extra]
+}
+
+async function getPlace(target, signal, cli) {
+  const summary = await cli(agentArgs(target, 'show'), signal)
   const place = summary.places?.[0]
-  if (summary.places?.length !== 1 || bareId(place?.orcaSessionId) !== target.id ||
+  if (bareId(summary.orcaSessionId) !== target.id || summary.places?.length !== 1 ||
+      bareId(place?.orcaSessionId) !== target.id ||
       place.kind !== summary.kind || !['chat', 'terminal'].includes(place.kind)) throw Error()
+  return place
+}
+
+async function getPage(target, kind, signal, cli, limit = '40') {
+  const page = await cli(agentArgs(target, 'read', ['--limit', limit]), signal)
+  if (bareId(page.orcaSessionId) !== target.id || page.kind !== kind ||
+      page.source !== (kind === 'chat' ? 'chat' : 'transcript')) throw Error()
+  return page
+}
+
+export async function readTarget(target, signal) {
+  const place = await getPlace(target, signal, callCli)
   if (place.state !== 'done' && place.kind === 'terminal') return null
-  const page = await command('read', ['--limit', '40'])
-  if (page.kind !== place.kind || page.source !== (place.kind === 'chat' ? 'chat' : 'transcript')) throw Error()
+  const page = await getPage(target, place.kind, signal, callCli)
   return observation(place, page)
+}
+
+export async function sendVoiceInstructions(orca, target, signal, cli = callCli) {
+  const key = 'voice-instructions-' + createHash('sha256')
+    .update(JSON.stringify([target.environment, target.id])).digest('hex')
+  const { value } = await orca.host.call('storage.get', { key })
+  if (value === 'sent') return
+
+  const place = await getPlace(target, signal, cli)
+  if (place.kind !== 'chat') return 'Paste the voice format manually in terminal sessions.'
+  const page = await getPage(target, place.kind, signal, cli, '100')
+  if (page.entries.some(entry => entry.kind === 'message' &&
+      (entry.role === 'user' && entry.text === voiceInstructions ||
+       entry.role === 'assistant' && spokenLine(entry.text)))) return
+  if (value === 'pending') return 'A previous send could not be confirmed. Check the chat before sending again.'
+
+  // An interrupted request may have been accepted. Record the attempt before
+  // sending so restarting the worker cannot submit a second setup message.
+  signal.throwIfAborted()
+  await orca.host.call('storage.set', { key, value: 'pending' })
+  if (signal.aborted) {
+    await orca.host.call('storage.delete', { key })
+    return
+  }
+  await cli(agentArgs(target, 'send', ['--text', voiceInstructions]), signal)
+  await orca.host.call('storage.set', { key, value: 'sent' })
 }
 
 function speak(line, rate, signal) {
@@ -132,7 +169,7 @@ export function deactivate() {
   stopWorker = undefined
 }
 
-export function registerVoiceCommands(orca, read = readTarget, play = speak) {
+export function registerVoiceCommands(orca, read = readTarget, play = speak, sendSetup = sendVoiceInstructions) {
   let current = null
   let starting = false
   let disposed = false
@@ -215,9 +252,16 @@ export function registerVoiceCommands(orca, read = readTarget, play = speak) {
         target: { ...target, rate }, stop: new AbortController(),
         seen: new Set(), lastReply: null, connected: false, muted: false
       }
+      const run = current
       void display('Voice Connecting')
-      void poll(current)
-      return { started: true }
+      void poll(run)
+      if (settings.autoInstructions !== true) return { started: true }
+      try {
+        const message = await sendSetup(orca, run.target, run.stop.signal)
+        return message ? { started: true, message } : { started: true }
+      } catch {
+        return { started: true, message: 'Could not confirm that the voice instructions were sent. Check the chat.' }
+      }
     } catch {
       return { message: 'Could not start Voice Exchange. Check the connection and try again.' }
     } finally {
@@ -248,9 +292,13 @@ export function registerVoiceCommands(orca, read = readTarget, play = speak) {
 
   orca.panels?.handle('voice.connections', async (_, { signal }) => {
     const connections = await listConnections(signal)
+    const { settings } = await orca.host.call('settings.get')
     const target = current?.target ?? await savedTarget()
     const connection = connections.find(item => item.id === target?.environment)
-    return { connections, playbackMac, environment: connection?.id ?? 'local', id: connection ? target.id : '', status }
+    return {
+      connections, playbackMac, autoInstructions: settings.autoInstructions === true,
+      environment: connection?.id ?? 'local', id: connection ? target.id : '', status
+    }
   })
   orca.panels?.handle('voice.stop', async () => {
     if (starting) return { message: 'Voice Exchange is busy. Try again.' }

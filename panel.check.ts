@@ -5,6 +5,7 @@ export default defineCheck({
     requests: {
       'voice.connections': {
         playbackMac: 'Listening Mac',
+        autoInstructions: true,
         connections: [
           { id: 'local', name: 'This Mac' },
           { id: 'work', name: 'Work Mac' }
@@ -15,9 +16,9 @@ export default defineCheck({
       },
       'voice.sessions': {
         sessions: [
-          { id: 'release-notes', title: 'Review release notes', detail: 'Northstar · main · Chat' },
-          { id: 'check-toolbar', title: 'Check the toolbar layout', detail: 'Northstar · ui-check · Terminal' },
-          { id: 'update-guide', title: 'Update the setup guide', detail: 'Trail Notes · docs · Chat' }
+          { id: 'release-notes', kind: 'chat', title: 'Review release notes', detail: 'Northstar · main · Chat' },
+          { id: 'check-toolbar', kind: 'terminal', title: 'Check the toolbar layout', detail: 'Northstar · ui-check · Terminal' },
+          { id: 'update-guide', kind: 'chat', title: 'Update the setup guide', detail: 'Trail Notes · docs · Chat' }
         ],
         truncated: false
       }

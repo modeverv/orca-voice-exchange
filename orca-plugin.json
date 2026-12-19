@@ -5,7 +5,7 @@
   "publisher": "modeverv",
   "name": "Voice Exchange",
   "description": "Read marked Japanese replies from a selected local or paired Orca session on this Mac.",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "author": { "name": "modeverv", "url": "https://github.com/modeverv" },
   "repository": "https://github.com/modeverv/orca-voice-exchange",
   "license": "MIT",
@@ -28,7 +28,14 @@
       { "id": "sessions", "title": "Voice Exchange", "icon": "bell", "ui": "components", "entry": "panel.tsx" }
     ],
     "settings": [
-      { "key": "rate", "title": "Speech rate (words per minute)", "type": "integer", "default": 350, "minimum": 100, "maximum": 550 }
+      { "key": "rate", "title": "Speech rate (words per minute)", "type": "integer", "default": 350, "minimum": 100, "maximum": 550 },
+      {
+        "key": "autoInstructions",
+        "title": "Send voice instructions on start",
+        "description": "Send a one-time voice format request when you start reading an Orca chat.",
+        "type": "boolean",
+        "default": true
+      }
     ],
     "commands": [
       { "id": "voice.toggle", "title": "Voice Exchange: Start or stop" },

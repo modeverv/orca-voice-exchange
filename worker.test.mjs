@@ -1,11 +1,61 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import { observation, registerVoiceCommands } from './worker.mjs'
+import { observation, registerVoiceCommands, sendVoiceInstructions, voiceInstructions } from './worker.mjs'
 
 const message = (role, text) => ({ kind: 'message', role, text })
 const prompt = message('user', '架空の返事をしてください。')
 const phrase = '青いペンを机に置きました。'
+
+function setupFixture(kind = 'chat', entries = [], sendError) {
+  const target = { id: 'fixture', environment: 'paired' }
+  const stored = new Map()
+  const sent = []
+  const orca = {
+    host: { call: async (name, { key, value }) => {
+      if (name === 'storage.set') stored.set(key, value)
+      if (name === 'storage.delete') stored.delete(key)
+      return { value: stored.get(key) ?? null }
+    } }
+  }
+  function cli([, verb, ...args]) {
+    if (verb === 'send') {
+      sent.push(args)
+      if (sendError) throw sendError
+      return {}
+    }
+    if (verb === 'show') {
+      return { kind, orcaSessionId: target.id, places: [{ kind, orcaSessionId: target.id }] }
+    }
+    return { kind, orcaSessionId: target.id, entries, source: kind === 'chat' ? 'chat' : 'transcript' }
+  }
+  return { sent, setup: () => sendVoiceInstructions(orca, target, new AbortController().signal, cli) }
+}
+
+test('sends one setup message to the selected paired chat', async () => {
+  const { sent, setup } = setupFixture()
+  await setup()
+  await setup()
+  assert.deepEqual(sent, [['orca_session_id:fixture', '--environment', 'paired', '--text', voiceInstructions]])
+})
+
+test('leaves already prepared chats and terminal sessions alone', async () => {
+  for (const fixture of [
+    setupFixture('chat', [message('user', voiceInstructions)]),
+    setupFixture('chat', [message('assistant', '🔊 ' + phrase)]),
+    setupFixture('terminal')
+  ]) {
+    await fixture.setup()
+    assert.deepEqual(fixture.sent, [])
+  }
+})
+
+test('an unconfirmed send is not retried automatically', async () => {
+  const fixture = setupFixture('chat', [], Error('request timed out'))
+  await assert.rejects(fixture.setup(), /timed out/)
+  assert.match(await fixture.setup(), /could not be confirmed/)
+  assert.equal(fixture.sent.length, 1)
+})
 
 test('only the marked, completed assistant reply from the latest turn is eligible', () => {
   const reply = message('assistant', '🔊 ' + phrase + '\n詳細です。')
