@@ -1,11 +1,17 @@
-import { execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { hostname } from 'node:os'
+import { homedir, hostname } from 'node:os'
+import { delimiter, join } from 'node:path'
 import { promisify } from 'node:util'
+import { speak } from './speech.mjs'
 
 const exec = promisify(execFile)
 const interval = 4000
-const defaultCli = '/Applications/Orca.app/Contents/Resources/bin/orca'
+const defaultCli = {
+  darwin: '/Applications/Orca.app/Contents/Resources/bin/orca',
+  linux: 'orca-ide',
+  win32: 'orca.exe'
+}[process.platform]
 export const voiceInstructions = 'For future replies in this conversation, start with 🔊 followed by a space and one short Japanese line safe to read aloud. Put details on the following lines. Keep private information, commands, paths, and URLs out of the spoken line. For this setup message, reply only with “Voice format ready.” without the marker. No tools are needed.'
 const bareId = (id) => (typeof id === 'string' ? id.replace(/^orca_session_id:/, '') : '')
 const validId = (id) => typeof id === 'string' && /^[a-zA-Z0-9._-]{1,160}$/.test(id)
@@ -16,6 +22,7 @@ async function callCli(args, signal, maxBuffer = 2 * 1024 * 1024) {
   const env = { ...process.env }
   delete env.ORCA_PAIRING_CODE
   delete env.ORCA_ENVIRONMENT
+  if (process.platform === 'linux') env.PATH = [env.PATH ?? '/usr/bin:/bin', join(homedir(), '.local', 'bin')].join(delimiter)
   const { stdout } = await exec(env.ORCA_CLI_COMMAND || defaultCli, [...args, '--json'], {
     env, signal, timeout: 6500, maxBuffer
   })
@@ -25,11 +32,12 @@ async function callCli(args, signal, maxBuffer = 2 * 1024 * 1024) {
 }
 
 const label = (value) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 160) : ''
-const playbackMac = label(hostname().replace(/\.local$/i, '')) || 'This Mac'
+const localName = process.platform === 'darwin' ? 'This Mac' : 'This computer'
+const playbackMac = label(hostname().replace(/\.local$/i, '')) || localName
 
 export async function listConnections(signal) {
   const { environments } = await callCli(['environment', 'list'], signal)
-  return [{ id: 'local', name: 'This Mac' }, ...environments
+  return [{ id: 'local', name: localName }, ...environments
     .filter(env => validEnvironment(env.id) && validId(env.id) && env.id !== 'local')
     .map(env => ({ id: env.id, name: label(env.name) || 'Paired Orca server' }))]
 }
@@ -146,18 +154,6 @@ export async function sendVoiceInstructions(orca, target, signal, cli = callCli)
   await orca.host.call('storage.set', { key, value: 'sent' })
 }
 
-function speak(line, rate, signal) {
-  return new Promise((resolve, reject) => {
-    const child = spawn('/usr/bin/say', ['-v', 'Kyoko', '-r', String(rate)], {
-      signal, timeout: 20000, stdio: ['pipe', 'ignore', 'ignore']
-    })
-    child.once('error', reject)
-    child.once('close', code => code === 0 ? resolve() : reject(Error()))
-    child.stdin.on('error', reject)
-    child.stdin.end(line + '\n')
-  })
-}
-
 let stopWorker
 
 export default function activate(orca) {
@@ -212,13 +208,20 @@ export function registerVoiceCommands(orca, read = readTarget, play = speak, sen
         if (run.seen.size > 128) run.seen.delete(run.seen.values().next().value)
       }
       run.connected = true
-      await display(run.muted ? 'Voice Muted' : 'Voice On')
+      await display(readingStatus(run))
       if (current === run && fresh && event.spoken && !run.muted) {
         run.playback = new AbortController()
         try {
           await play(event.spoken, run.target.rate, run.playback.signal)
+          if (current === run && !run.playback.signal.aborted) {
+            run.playbackFailed = false
+            await display(readingStatus(run))
+          }
         } catch {
-          if (current === run && !run.muted) await display('Voice Playback Error')
+          if (current === run && !run.playback.signal.aborted) {
+            run.playbackFailed = true
+            await display(readingStatus(run))
+          }
         } finally {
           run.playback = null
         }
@@ -232,11 +235,17 @@ export function registerVoiceCommands(orca, read = readTarget, play = speak, sen
     }
   }
 
+  function readingStatus(run) {
+    if (run.muted) return 'Voice Muted'
+    if (!run.connected) return 'Voice Reconnecting'
+    return run.playbackFailed ? 'Voice Playback Error' : 'Voice On'
+  }
+
   async function start(resolveTarget) {
     if (starting || disposed) return { message: 'Voice Exchange is busy. Try again.' }
     starting = true
     try {
-      if (process.platform !== 'darwin') return { message: 'Voice Exchange requires macOS.' }
+      if (!play) return { message: 'Voice Exchange requires macOS, Linux, or Windows.' }
       const { settings } = await orca.host.call('settings.get')
       const rate = settings.rate
       if (!Number.isInteger(rate) || rate < 100 || rate > 550) {
@@ -250,7 +259,7 @@ export function registerVoiceCommands(orca, read = readTarget, play = speak, sen
       stop()
       current = {
         target: { ...target, rate }, stop: new AbortController(),
-        seen: new Set(), lastReply: null, connected: false, muted: false
+        seen: new Set(), lastReply: null, connected: false, muted: false, playbackFailed: false
       }
       const run = current
       void display('Voice Connecting')
@@ -287,7 +296,7 @@ export function registerVoiceCommands(orca, read = readTarget, play = speak, sen
     if (!current) return 'Voice Exchange is off.'
     current.muted = !current.muted
     if (current.muted) current.playback?.abort()
-    await display(current.muted ? 'Voice Muted' : current.connected ? 'Voice On' : 'Voice Reconnecting')
+    await display(readingStatus(current))
   })
 
   orca.panels?.handle('voice.connections', async (_, { signal }) => {

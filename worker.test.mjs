@@ -98,9 +98,7 @@ test('a pending approval is spoken as a generic notice and resolved approval is 
   assert.equal(observation(place, { ...page, entries: [prompt, { ...approval, pending: false }] }), null)
 })
 
-test('baseline, duplicate, mute, reconnect and stop suppress playback', {
-  skip: process.platform !== 'darwin'
-}, async (t) => {
+test('baseline, duplicate, mute, reconnect and stop suppress playback', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const commands = {}
   const played = []
@@ -143,9 +141,7 @@ test('baseline, duplicate, mute, reconnect and stop suppress playback', {
   assert.deepEqual(played, [{ text: phrase, rate: 350 }])
 })
 
-test('status-bar start uses the saved host and session together', {
-  skip: process.platform !== 'darwin'
-}, async (t) => {
+test('status-bar start uses the saved host and session together', async (t) => {
   const commands = {}
   const panels = {}
   const statuses = []
@@ -179,4 +175,39 @@ test('status-bar start uses the saved host and session together', {
   assert.deepEqual(statuses.at(-1), { text: 'Voice On', target: saved })
   await panels['voice.stop']()
   assert.deepEqual(statuses.at(-1), { text: 'Voice Off', target: null })
+})
+
+test('an audio failure stays visible until a new reply plays successfully', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const commands = {}
+  const statuses = []
+  let event = null
+  let audioReady = false
+  const dispose = registerVoiceCommands({
+    host: { call: async (name) => name === 'settings.get'
+      ? { settings: { rate: 350 } }
+      : { value: { id: 'fixture', environment: 'local' } } },
+    commands: { register: (id, fn) => { commands[id] = fn } },
+    panels: { handle() {}, post: (_, status) => statuses.push(status.text) }
+  }, async () => event, async () => {
+    if (!audioReady) throw Error('speech engine unavailable')
+  })
+  t.after(dispose)
+  await commands['voice.toggle']()
+  await setImmediate()
+
+  event = { key: 'failed', spoken: phrase }
+  t.mock.timers.tick(4000)
+  await setImmediate()
+  assert.equal(statuses.at(-1), 'Voice Playback Error')
+
+  t.mock.timers.tick(4000)
+  await setImmediate()
+  assert.equal(statuses.at(-1), 'Voice Playback Error')
+
+  audioReady = true
+  event = { key: 'recovered', spoken: phrase }
+  t.mock.timers.tick(4000)
+  await setImmediate()
+  assert.equal(statuses.at(-1), 'Voice On')
 })

@@ -1,8 +1,8 @@
-#!/usr/bin/env node
 import assert from 'node:assert/strict'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, writeSync } from 'node:fs'
+import { basename } from 'node:path'
 
-const args = process.argv.slice(2)
+const args = [basename(process.argv[1]), ...process.argv.slice(2)]
 appendFileSync(process.env.VOICE_TEST_LOG, JSON.stringify(args) + '\n')
 assert.equal(process.env.ORCA_PAIRING_CODE, undefined)
 assert.equal(process.env.ORCA_ENVIRONMENT, undefined)
@@ -58,4 +58,5 @@ if (group === 'environment' && verb === 'list') {
   }
 }
 
-process.stdout.write(JSON.stringify({ ok: true, result }))
+writeSync(1, JSON.stringify({ ok: true, result }))
+process.exit(0)

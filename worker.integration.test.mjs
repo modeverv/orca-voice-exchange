@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { copyFile, chmod, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -9,12 +9,12 @@ import { listConnections, listSessions, readTarget, registerVoiceCommands, voice
 async function useFakeCli(t) {
   const dir = await mkdtemp(join(tmpdir(), 'voice-exchange-test-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
-  const executable = join(dir, 'orca.mjs')
   const log = join(dir, 'calls.jsonl')
-  await copyFile(new URL('./fixtures/fake-orca.mjs', import.meta.url), executable)
-  await chmod(executable, 0o700)
+  // Preload the fixture in the executable Node process, including on Windows
+  // where execFile cannot launch a shebang script directly.
   for (const [key, value] of Object.entries({
-    ORCA_CLI_COMMAND: executable,
+    ORCA_CLI_COMMAND: process.execPath,
+    NODE_OPTIONS: '--import=' + new URL('./fixtures/fake-orca.mjs', import.meta.url).href,
     ORCA_ENVIRONMENT: 'unrelated',
     ORCA_PAIRING_CODE: 'test-only',
     VOICE_TEST_LOG: log
@@ -36,7 +36,8 @@ test('Orca CLI reads the explicit host and drops ambiguous session IDs', async t
   const calls = await useFakeCli(t)
   const { signal } = new AbortController()
   assert.deepEqual(await listConnections(signal), [
-    { id: 'local', name: 'This Mac' }, { id: 'paired', name: 'Work Mac' }
+    { id: 'local', name: process.platform === 'darwin' ? 'This Mac' : 'This computer' },
+    { id: 'paired', name: 'Work Mac' }
   ])
   assert.deepEqual((await listSessions('paired', signal)).sessions.map(session => session.id), ['shared', 'terminal'])
   assert.equal((await readTarget(local, signal)).spoken, '手元の返事です。')
@@ -51,9 +52,7 @@ test('Orca CLI reads the explicit host and drops ambiguous session IDs', async t
   ])
 })
 
-test('starting through the worker sends setup once per selected chat and honors opt-out', {
-  skip: process.platform !== 'darwin'
-}, async t => {
+test('starting through the worker sends setup once per selected chat and honors opt-out', async t => {
   const calls = await useFakeCli(t)
   const settings = { rate: 400, autoInstructions: false }
   const data = new Map()

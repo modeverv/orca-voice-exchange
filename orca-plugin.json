@@ -4,8 +4,8 @@
   "id": "voice-exchange",
   "publisher": "modeverv",
   "name": "Voice Exchange",
-  "description": "Read marked Japanese replies from a selected local or paired Orca session on this Mac.",
-  "version": "0.2.6",
+  "description": "Read marked Japanese replies from a local or paired remote Orca session on macOS, Linux, or Windows.",
+  "version": "0.3.0",
   "author": { "name": "modeverv", "url": "https://github.com/modeverv" },
   "repository": "https://github.com/modeverv/orca-voice-exchange",
   "license": "MIT",
@@ -17,7 +17,7 @@
     {
       "path": "assets/paired-session.png",
       "alt": "Orca sidebar showing playback on Listening Mac and replies from a selected Work Mac session",
-      "caption": "Read one paired session on the Mac you are listening to."
+      "caption": "Hear replies from a paired Orca session on the computer in front of you."
     }
   ],
   "engines": { "orca": ">=1.4.314" },
@@ -28,7 +28,7 @@
       { "id": "sessions", "title": "Voice Exchange", "icon": "bell", "ui": "components", "entry": "panel.tsx" }
     ],
     "settings": [
-      { "key": "rate", "title": "Speech rate (words per minute)", "type": "integer", "default": 350, "minimum": 100, "maximum": 550 },
+      { "key": "rate", "title": "Speech rate", "description": "Words per minute on macOS. Linux and Windows use the nearest corresponding engine speed.", "type": "integer", "default": 350, "minimum": 100, "maximum": 550 },
       {
         "key": "autoInstructions",
         "title": "Send voice instructions on start",

@@ -118,6 +118,9 @@ export default function Panel() {
           <Button icon="stop" variant="outline" disabled={pending} onPress={stop}>Stop reading</Button>
         </Stack>
       )}
+      {active.text === 'Voice Playback Error' && (
+        <Callout tone="warning">Check the Japanese speech setup and default audio output on this computer. Voice Exchange will try again on the next new reply.</Callout>
+      )}
       <Collapsible title="What gets read aloud?">
         <Text>Voice Exchange reads the marked first line of a completed reply, plus a standard notice for pending chat approvals.</Text>
         <Text>Ask your agent to use this format.</Text>
