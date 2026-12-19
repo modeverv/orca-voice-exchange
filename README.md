@@ -65,9 +65,18 @@ orca plugin test .
 `orca plugin test .` runs the sidebar and worker tests with fictional sessions.
 GitHub Actions runs the worker tests on all three desktop platforms, plus speech
 engine tests for Open JTalk with a virtual ALSA output and Windows System.Speech
-with the runner's installed English voice. For a Japanese speaker check, start
-reading a paired chat on the listening computer and verify that one new marked
-reply plays once there.
+with the runner's installed English voice.
+
+The cross-platform preview was checked against real Orca runtimes for Linux
+local session listing and Linux listeners browsing paired Linux and macOS
+servers. The listening computer chooses its own speech engine in every case.
+Japanese playback on a Windows speaker and playback through a physical Linux
+audio device still need desktop checks.
+
+For a desktop check, pair the source server, start reading one chat on the
+listening computer, and send a message asking for a new marked Japanese reply.
+Verify that the reply is heard once on the listening computer. Repeat after
+switching to a local chat and then stop reading.
 
 ## Screenshot
 
