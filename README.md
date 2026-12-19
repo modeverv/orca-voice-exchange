@@ -23,13 +23,13 @@ Use Orca **1.4.314 or later**. Install the speech engine on the computer that pl
 
 - **Windows:** Register the native Orca CLI. Under **Settings → Time & language → Speech**, add a Japanese offline desktop voice. Voice Exchange uses Windows PowerShell and System.Speech. A Japanese voice must be visible to System.Speech.
 
-To try the cross-platform build, add the Git repository with ref `main` in Orca or run:
+Install Voice Exchange from the Orca community catalog or use the release tag:
 
 ```sh
-orca plugin install modeverv/orca-voice-exchange --ref main
+orca plugin install modeverv/orca-voice-exchange --ref v0.2.7
 ```
 
-Use `orca-ide` in the command on Linux. The earlier `v0.2.6` tag supports macOS playback.
+Use `orca-ide` in the command on Linux. Linux and Windows playback are experimental in this release.
 
 Orca shows the worker permissions before it installs the plugin. Review them and follow Orca's approval prompt.
 
@@ -67,7 +67,7 @@ GitHub Actions runs the worker tests on all three desktop platforms, plus speech
 engine tests for Open JTalk with a virtual ALSA output and Windows System.Speech
 with the runner's installed English voice.
 
-The cross-platform preview was checked against real Orca runtimes for Linux
+This release was checked against real Orca runtimes for Linux
 local session listing and Linux listeners browsing paired Linux and macOS
 servers. The listening computer chooses its own speech engine in every case.
 Japanese playback on a Windows speaker and playback through a physical Linux
