@@ -2,7 +2,13 @@
 
 ![Voice Exchange cover with two chat cards joined by a waveform](assets/cover.jpg)
 
-Voice Exchange reads short Japanese replies from a selected Orca session on the Mac where you turn it on. The session can run on that Mac or on an Orca server you have already paired. Pick the session by name in the sidebar.
+**Hear replies from a remote Orca session on the Mac in front of you.** Pick one local session or a session on a reachable, paired Orca server. Voice Exchange reads its marked Japanese summaries aloud on the Mac where you enable playback.
+
+## Where it works
+
+- **Session source:** This Mac or a paired Remote Orca Server. For example, run an agent on a work Mac and hear its replies on a second Mac.
+- **Playback:** macOS desktop only. Voice Exchange playback in the Orca mobile app on iPhone and Android is currently unsupported.
+- **Mobile chat:** The [Orca mobile app](https://orca.dev/docs/mobile#chat-ui) can open a paired chat and send dictated messages. With Voice Exchange running on a Mac and watching that same chat, playback stays on that Mac.
 
 ## Install
 
