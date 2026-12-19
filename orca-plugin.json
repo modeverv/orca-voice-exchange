@@ -1,0 +1,41 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "voice-exchange",
+  "publisher": "modeverv",
+  "name": "Voice Exchange",
+  "description": "Read marked Japanese replies from a selected local or paired Orca session on this Mac.",
+  "version": "0.2.5",
+  "author": { "name": "modeverv", "url": "https://github.com/modeverv" },
+  "repository": "https://github.com/modeverv/orca-voice-exchange",
+  "license": "MIT",
+  "cover": {
+    "path": "assets/cover.jpg",
+    "alt": "Voice Exchange title alongside two chat cards connected by a mint audio waveform"
+  },
+  "screenshots": [
+    {
+      "path": "assets/paired-session.png",
+      "alt": "Orca sidebar showing playback on Listening Mac and replies from a selected Work Mac session",
+      "caption": "Read one paired session on the Mac you are listening to."
+    }
+  ],
+  "engines": { "orca": ">=1.4.314" },
+  "main": "worker.mjs",
+  "capabilities": [{ "kind": "settings:own" }, { "kind": "storage:own" }],
+  "contributes": {
+    "panels": [
+      { "id": "sessions", "title": "Voice Exchange", "icon": "bell", "ui": "components", "entry": "panel.tsx" }
+    ],
+    "settings": [
+      { "key": "rate", "title": "Speech rate (words per minute)", "type": "integer", "default": 350, "minimum": 100, "maximum": 550 }
+    ],
+    "commands": [
+      { "id": "voice.toggle", "title": "Voice Exchange: Start or stop" },
+      { "id": "voice.mute", "title": "Voice Exchange: Mute or unmute" }
+    ],
+    "statusBarItems": [
+      { "id": "voice", "icon": "bell", "text": "Voice Off", "command": "voice.toggle" }
+    ]
+  }
+}

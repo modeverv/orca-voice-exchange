@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
+import { observation, registerVoiceCommands } from './worker.mjs'
+
+const message = (role, text) => ({ kind: 'message', role, text })
+const prompt = message('user', '架空の返事をしてください。')
+const phrase = '青いペンを机に置きました。'
+
+test('only the marked, completed assistant reply from the latest turn is eligible', () => {
+  const reply = message('assistant', '🔊 ' + phrase + '\n詳細です。')
+  const place = { state: 'done', lastAssistantMessage: reply.text }
+  const page = { kind: 'chat', state: 'done', entries: [prompt, reply] }
+  assert.equal(observation(place, page).spoken, phrase)
+  assert.equal(observation({ ...place, state: 'working' }, page), null)
+  assert.equal(observation(place, { ...page, entries: [prompt, reply, prompt] }), null)
+  assert.equal(observation(place, { ...page, entries: [reply] }), null)
+  const link = message('assistant', '🔊 https://example.com')
+  assert.equal(observation({ ...place, lastAssistantMessage: link.text },
+    { ...page, entries: [prompt, link] }).spoken, null)
+})
+
+test('reads the marked first line when Orca flattens or shortens the preview', () => {
+  const reply = message('assistant', '🔊 ' + phrase + '\n\n画面に詳しい説明を残します。')
+  const page = { kind: 'chat', state: 'done', entries: [prompt, reply] }
+  const place = { state: 'done', lastAssistantMessage: reply.text.replace(/\s+/g, ' ') }
+  assert.equal(observation(place, page).spoken, phrase)
+  assert.equal(observation({ ...place, lastAssistantMessage: '🔊 ' + phrase + '…' }, page).spoken, phrase)
+  assert.equal(observation(place, { ...page, state: 'working' }), null)
+})
+
+test('reads a completed chat reply when more than a page of tools follows its user message', () => {
+  const reply = message('assistant', '🔊 ' + phrase + '\n\n画面に詳しい説明を残します。')
+  const entries = [prompt, ...Array.from({ length: 46 }, () => ({ kind: 'tool' })), reply].slice(-40)
+  const page = { kind: 'chat', state: 'done', limited: true, entries }
+  const place = { state: 'done' }
+  assert.equal(observation(place, page).spoken, phrase)
+  assert.equal(observation(place, { ...page, limited: false }), null)
+  assert.equal(observation(place, { ...page, kind: 'terminal' }), null)
+  assert.equal(observation(place, { ...page, state: 'working' }), null)
+})
+
+test('a pending approval is spoken as a generic notice and resolved approval is silent', () => {
+  const approval = { kind: 'approval', pending: true, text: '秘密の引数' }
+  const place = { state: 'blocked' }
+  const page = { kind: 'chat', entries: [prompt, approval] }
+  assert.equal(observation(place, page).spoken, '承認待ちです。')
+  assert.equal(observation(place, { ...page, entries: [prompt, { ...approval, pending: false }] }), null)
+})
+
+test('baseline, duplicate, mute, reconnect and stop suppress playback', {
+  skip: process.platform !== 'darwin'
+}, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const commands = {}
+  const played = []
+  let event = { key: 'old', spoken: '履歴です。' }
+  const orca = {
+    host: { call: async (name) => {
+      if (name === 'settings.get') return { settings: { rate: 350 } }
+      if (name === 'storage.get') return { value: { id: 'fixture', environment: 'local' } }
+      return {}
+    } },
+    commands: { register: (id, fn) => { commands[id] = fn } }
+  }
+  const dispose = registerVoiceCommands(orca, async () => {
+    if (!event) throw Error()
+    return event
+  }, async (text) => { played.push(text) })
+  t.after(dispose)
+  const toggle = () => commands['voice.toggle']()
+  const mute = () => commands['voice.mute']()
+  async function poll(next) {
+    event = next
+    t.mock.timers.tick(4000)
+    await setImmediate()
+  }
+
+  await toggle()
+  await setImmediate()
+  assert.deepEqual(played, [])
+  await poll({ key: 'new', spoken: phrase, replyKey: 'reply', hasUser: true })
+  await poll(event)
+  await poll({ key: 'truncated', spoken: phrase, replyKey: 'reply', hasUser: false })
+  await mute()
+  await poll({ key: 'muted', spoken: 'ミュート中です。' })
+  await mute()
+  await poll(event)
+  await poll(null)
+  await poll({ key: 'reconnect', spoken: '切断中です。' })
+  await toggle()
+  await poll({ key: 'stopped', spoken: '停止中です。' })
+  assert.deepEqual(played, [phrase])
+})
+
+test('status-bar start uses the saved host and session together', {
+  skip: process.platform !== 'darwin'
+}, async (t) => {
+  const commands = {}
+  const panels = {}
+  const statuses = []
+  const reads = []
+  let saved = null
+  const orca = {
+    host: { call: async (name) => {
+      if (name === 'settings.get') {
+        return { settings: { rate: 500 } }
+      }
+      if (name === 'storage.get') return { value: saved }
+      return {}
+    } },
+    commands: { register: (id, fn) => { commands[id] = fn } },
+    panels: {
+      handle: (id, fn) => { panels[id] = fn },
+      post: (event, status) => { if (event === 'voice.status') statuses.push(status) }
+    }
+  }
+  const dispose = registerVoiceCommands(orca, async (target) => {
+    reads.push(target)
+    return null
+  })
+  t.after(dispose)
+  assert.equal(await commands['voice.toggle'](), 'Choose a session in the Voice Exchange sidebar.')
+  assert.deepEqual(reads, [])
+  saved = { id: 'selected', environment: 'paired' }
+  await commands['voice.toggle']()
+  await setImmediate()
+  assert.deepEqual(reads, [{ id: 'selected', environment: 'paired', rate: 500 }])
+  assert.deepEqual(statuses.at(-1), { text: 'Voice On', target: saved })
+  await panels['voice.stop']()
+  assert.deepEqual(statuses.at(-1), { text: 'Voice Off', target: null })
+})
