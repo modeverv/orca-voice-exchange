@@ -116,7 +116,7 @@ test('baseline, duplicate, mute, reconnect and stop suppress playback', {
   const dispose = registerVoiceCommands(orca, async () => {
     if (!event) throw Error()
     return event
-  }, async (text) => { played.push(text) })
+  }, async (text, rate) => { played.push({ text, rate }) })
   t.after(dispose)
   const toggle = () => commands['voice.toggle']()
   const mute = () => commands['voice.mute']()
@@ -140,7 +140,7 @@ test('baseline, duplicate, mute, reconnect and stop suppress playback', {
   await poll({ key: 'reconnect', spoken: '切断中です。' })
   await toggle()
   await poll({ key: 'stopped', spoken: '停止中です。' })
-  assert.deepEqual(played, [phrase])
+  assert.deepEqual(played, [{ text: phrase, rate: 350 }])
 })
 
 test('status-bar start uses the saved host and session together', {

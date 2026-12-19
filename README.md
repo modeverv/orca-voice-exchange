@@ -42,8 +42,13 @@ Session lists come from the selected Orca host. Recent reply snapshots are polle
 ```sh
 orca plugin validate .
 orca plugin check .
-node --test worker.test.mjs
+orca plugin test .
 ```
+
+`orca plugin test .` runs the sidebar interaction tests and the worker tests
+with fictional sessions. GitHub Actions runs the worker tests on macOS using
+a fixture CLI and mocked playback. For a speaker check, start reading a paired
+chat from the listening Mac and verify that a new marked reply plays once there.
 
 ## Screenshot
 
