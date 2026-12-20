@@ -122,7 +122,7 @@ export default function Panel() {
         <Callout tone="warning">Check the Japanese speech setup and default audio output on this computer. Voice Exchange will try again on the next new reply.</Callout>
       )}
       <Collapsible title="What gets read aloud?">
-        <Text>Voice Exchange reads the marked first line of a completed reply, plus a standard notice for pending chat approvals.</Text>
+        <Text>Voice Exchange can read the marked first line while a chat reply is streaming. Single-line replies and terminal sessions play after completion. Pending chat approvals use a standard notice.</Text>
         <Text>Ask your agent to use this format.</Text>
         <Code block>Start the reply with 🔊 followed by a space and one short Japanese line safe to read aloud. Put details on the following lines.</Code>
       </Collapsible>

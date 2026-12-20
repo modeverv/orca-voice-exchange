@@ -77,7 +77,7 @@ test('reads the marked first line when Orca flattens or shortens the preview', (
   const place = { state: 'done', lastAssistantMessage: reply.text.replace(/\s+/g, ' ') }
   assert.equal(observation(place, page).spoken, phrase)
   assert.equal(observation({ ...place, lastAssistantMessage: '🔊 ' + phrase + '…' }, page).spoken, phrase)
-  assert.equal(observation(place, { ...page, state: 'working' }), null)
+  assert.equal(observation(place, { ...page, state: 'working' }).spoken, phrase)
 })
 
 test('reads a completed chat reply when more than a page of tools follows its user message', () => {
@@ -89,6 +89,7 @@ test('reads a completed chat reply when more than a page of tools follows its us
   assert.equal(observation(place, { ...page, limited: false }), null)
   assert.equal(observation(place, { ...page, kind: 'terminal' }), null)
   assert.equal(observation(place, { ...page, state: 'working' }), null)
+  assert.equal(observation({ state: 'working' }, { ...page, state: 'working' }), null)
 })
 
 test('a pending approval is spoken as a generic notice and resolved approval is silent', () => {
@@ -99,7 +100,19 @@ test('a pending approval is spoken as a generic notice and resolved approval is 
   assert.equal(observation(place, { ...page, entries: [prompt, { ...approval, pending: false }] }), null)
 })
 
-test('a reply is read once even when the next question arrived before the poll', async t => {
+test('only a closed, safe line from the current chat turn plays during generation', () => {
+  const place = { state: 'working' }
+  const read = (text, kind = 'chat') => observation(place, {
+    kind, state: 'working', entries: [prompt, message('assistant', text)]
+  })
+  assert.equal(read('🔊 ' + phrase), null)
+  assert.equal(read('🔊 ' + phrase + '\n').spoken, phrase)
+  assert.equal(read('🔊 ' + phrase + '\n詳細').spoken, phrase)
+  assert.equal(read('🔊 https://example.com\n詳細'), null)
+  assert.equal(read('🔊 ' + phrase + '\n詳細', 'terminal'), null)
+})
+
+test('streams a reply once and catches a completed reply when a newer question arrives', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const playbackLog = t.mock.method(console, 'info', () => {})
   const commands = {}
@@ -129,7 +142,16 @@ test('a reply is read once even when the next question arrived before the poll',
   await commands['voice.toggle']()
   await setImmediate()
   assert.deepEqual(played, [])
-  snapshot = { state: 'working', entries: [...history, reply, next, draft] }
+  snapshot = { state: 'working', entries: [...history, reply] }
+  await poll()
+  assert.deepEqual(played, [])
+  snapshot = { state: 'working', entries: [...history, { ...reply, text: reply.text + '\n詳' }] }
+  await poll()
+  assert.deepEqual(played, [phrase])
+  const finished = { ...reply, text: reply.text + '\n詳細です。' }
+  snapshot = { state: 'done', entries: [...history, finished] }
+  await poll()
+  snapshot = { state: 'working', entries: [...history, finished, next, draft] }
   await poll()
   await poll()
   assert.deepEqual(played, [phrase])
@@ -140,7 +162,8 @@ test('a reply is read once even when the next question arrived before the poll',
     event: 'voice.playback', reply: diagnostics[0].reply, state
   })))
 
-  snapshot = { state: 'done', entries: [...history, reply, next, message('assistant', '🔊 次の返事です。')] }
+  snapshot = { state: 'working', entries: [...history, finished, next,
+    message('assistant', '🔊 次の返事です。'), message('user', 'もう一つ質問です。')] }
   await poll()
   assert.deepEqual(played, [phrase, '次の返事です。'])
 })

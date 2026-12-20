@@ -26,7 +26,7 @@ Use Orca **1.4.314 or later**. Install the speech engine on the computer that pl
 Install Voice Exchange from the Orca community catalog or use the release tag:
 
 ```sh
-orca plugin install modeverv/orca-voice-exchange --ref v0.2.8
+orca plugin install modeverv/orca-voice-exchange --ref v0.2.9
 ```
 
 Use `orca-ide` in the command on Linux. See the device verification results below.
@@ -44,7 +44,7 @@ To opt out, disable **Send voice instructions on start** in Voice Exchange setti
 
 > Start the reply with 🔊 followed by a space and one short Japanese line safe to read aloud. Put details on the following lines.
 
-For example: `🔊 テストが完了しました。` The plugin reads the first marked line of a completed reply. In a chat it can also read a marked pending question or a fixed notice for a pending approval. Approve actions in Orca.
+For example: `🔊 テストが完了しました。` In Orca Chat, playback can start as soon as the newline after the marked line arrives, while the rest of the reply is still streaming. Single-line replies and terminal sessions play after completion. The plugin can also read a marked pending chat question or a fixed notice for a pending approval. Approve actions in Orca.
 
 Use **Stop reading** on the old computer before turning playback on elsewhere. The status bar also stops or resumes the saved session. Set the rate under **Settings → Plugins → Voice Exchange → Speech rate**, then restart playback to apply it.
 
@@ -74,7 +74,7 @@ with the runner's installed English voice.
 
 ### Verified on real devices
 
-- **macOS:** A MacBook Pro listener read replies from a paired MacBook Pro running the source chat. The listener confirmed hearing the Japanese speech.
+- **macOS:** A 2021 MacBook Pro read a Japanese summary from a paired 2024 MacBook Pro. The listener heard it once while the chat reply was still generating.
 - **Windows:** A Lenovo ThinkBook running a development build read a Japanese reply from a paired MacBook Pro using Microsoft Haruka Desktop. The listener confirmed hearing the reply, and the Windows worker log recorded playback start and completion for that same reply. This build includes Windows CLI discovery and reply-completion fixes beyond v0.2.7.
 - **Linux:** A Linux Orca runtime listed local sessions and sessions on paired Linux and macOS hosts. Japanese speech output was captured through a virtual audio device in Docker. Physical Linux speaker playback remains unverified.
 

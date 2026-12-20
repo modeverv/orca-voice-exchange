@@ -97,19 +97,27 @@ export function observation(place, page) {
   const turn = page.entries.slice(user + 1)
   const approval = waiting && turn.findLast(entry => entry.kind === 'approval' && entry.pending === true)
   const question = waiting && turn.findLast(entry => entry.kind === 'question' && entry.pending === true)
-  const reply = idle && turn.findLast(entry => entry.kind === 'message' && entry.role === 'assistant')
-  // A busy chat can push its user message out of the bounded history. The
-  // ordered tail still contains the final reply if both views say it is done.
+  const assistant = entry => entry.kind === 'message' && entry.role === 'assistant'
+  // A newline in the live text closes the spoken line. Punctuation can arrive
+  // before the rest of the line, and a single-line reply still works at completion.
+  const firstMarked = page.kind === 'chat' && user >= 0 && (idle || page.state === 'working') &&
+    turn.find(entry => assistant(entry) && entry.text?.includes('\n') && spokenLine(entry.text))
+  const reply = !approval && !question && (firstMarked || (idle && turn.findLast(assistant)))
+  // A busy chat can push its user message out of the bounded history. Use the
+  // ordered tail without that anchor only once the read records completion.
   if (user < 0 && !(reply && page.kind === 'chat' && page.limited === true)) return null
   const entry = approval || question || reply
   if (!entry) return null
   // The summary flattens and can shorten replies. Only the conversation read
   // preserves the first-line boundary used by the marker.
   const spoken = approval ? '承認待ちです。' : spokenLine(entry.text)
+  // Chat text continues growing after playback. Use the spoken line as the
+  // stable identity, including when the preceding user entry leaves the window.
+  const replyText = reply && page.kind === 'chat' && spoken ? spoken : entry.text
   const key = createHash('sha256').update(JSON.stringify([
-    page.entries[user]?.text, entry.kind, approval ? null : entry.text
+    page.entries[user]?.text, entry.kind, approval ? null : replyText
   ])).digest('hex')
-  const replyKey = reply ? createHash('sha256').update(reply.text).digest('hex') : null
+  const replyKey = reply ? createHash('sha256').update(replyText).digest('hex') : null
   return { key, spoken, replyKey, hasUser: user >= 0 }
 }
 
