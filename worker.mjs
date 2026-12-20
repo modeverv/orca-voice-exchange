@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { homedir, hostname } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -18,13 +19,23 @@ const validId = (id) => typeof id === 'string' && /^[a-zA-Z0-9._-]{1,160}$/.test
 const validEnvironment = (name) => typeof name === 'string' && name.length > 0 &&
   !name.startsWith('-') && !name.includes('://')
 
+function cliCommand(env) {
+  if (env.ORCA_CLI_COMMAND) return env.ORCA_CLI_COMMAND
+  if (process.platform === 'win32' && env.LOCALAPPDATA) {
+    // A desktop worker can inherit a launcher that fails outside a terminal.
+    const bundled = join(env.LOCALAPPDATA, 'Programs', 'orca', 'resources', 'bin', 'orca.exe')
+    if (existsSync(bundled)) return bundled
+  }
+  return defaultCli
+}
+
 async function callCli(args, signal, maxBuffer = 2 * 1024 * 1024) {
   const env = { ...process.env }
   delete env.ORCA_PAIRING_CODE
   delete env.ORCA_ENVIRONMENT
   if (process.platform === 'linux') env.PATH = [env.PATH ?? '/usr/bin:/bin', join(homedir(), '.local', 'bin')].join(delimiter)
-  const { stdout } = await exec(env.ORCA_CLI_COMMAND || defaultCli, [...args, '--json'], {
-    env, signal, timeout: 6500, maxBuffer
+  const { stdout } = await exec(cliCommand(env), [...args, '--json'], {
+    env, signal, timeout: 6500, maxBuffer, windowsHide: true
   })
   const { ok, result } = JSON.parse(stdout)
   if (!ok || !result) throw Error()
@@ -79,7 +90,8 @@ function spokenLine(text) {
 }
 
 export function observation(place, page) {
-  const idle = place.state === 'done' && page.state === 'done'
+  // Chat history records turn completion independently of the live tab status.
+  const idle = page.state === 'done' && (page.kind === 'chat' || place.state === 'done')
   const waiting = page.kind === 'chat' && ['working', 'waiting', 'blocked'].includes(place.state)
   const user = page.entries.findLastIndex(entry => entry.kind === 'message' && entry.role === 'user')
   const turn = page.entries.slice(user + 1)
@@ -99,6 +111,27 @@ export function observation(place, page) {
   ])).digest('hex')
   const replyKey = reply ? createHash('sha256').update(reply.text).digest('hex') : null
   return { key, spoken, replyKey, hasUser: user >= 0 }
+}
+
+export function observations(place, page) {
+  const events = []
+  if (page.kind === 'chat') {
+    let start = 0
+    for (const [index, entry] of page.entries.entries()) {
+      if (entry.kind !== 'message' || entry.role !== 'user') continue
+      if (index > start) {
+        // A newer user message can arrive before the next poll sees the chat idle.
+        const completed = observation({ state: 'done' }, {
+          ...page, state: 'done', entries: page.entries.slice(start, index)
+        })
+        if (completed?.spoken) events.push(completed)
+      }
+      start = index
+    }
+  }
+  const latest = observation(place, page)
+  if (latest) events.push(latest)
+  return events
 }
 
 function agentArgs(target, verb, extra = []) {
@@ -121,11 +154,11 @@ async function getPage(target, kind, signal, cli, limit = '40') {
   return page
 }
 
-export async function readTarget(target, signal) {
+export async function readTarget(target, signal, includeHistory = false) {
   const place = await getPlace(target, signal, callCli)
   if (place.state !== 'done' && place.kind === 'terminal') return null
   const page = await getPage(target, place.kind, signal, callCli)
-  return observation(place, page)
+  return includeHistory ? observations(place, page) : observation(place, page)
 }
 
 export async function sendVoiceInstructions(orca, target, signal, cli = callCli) {
@@ -192,37 +225,60 @@ export function registerVoiceCommands(orca, read = readTarget, play = speak, sen
     await display('Voice Off')
   }
 
+  function reportPlayback(event, state) {
+    // Orca retains recent worker logs. Keep chat text and process errors out.
+    console.info(JSON.stringify({ event: 'voice.playback', reply: event.key, state }))
+  }
+
   async function poll(run) {
     if (current !== run) return
     try {
-      const event = await read(run.target, run.stop.signal)
+      const snapshot = await read(run.target, run.stop.signal, true)
       if (current !== run) return
-      // A reply already seen with its user message remains the same reply when
-      // that message drops out of a later snapshot, and vice versa.
-      const duplicateWithoutUser = event?.replyKey && event.replyKey === run.lastReply?.replyKey &&
-        (!event.hasUser || !run.lastReply.hasUser)
-      const fresh = run.connected && event && !run.seen.has(event.key) && !duplicateWithoutUser
-      if (event) {
-        if (event.replyKey) run.lastReply = event
+      const events = Array.isArray(snapshot) ? snapshot : snapshot ? [snapshot] : []
+      const lines = []
+      for (const event of events) {
+        const hadUser = run.replies.get(event.replyKey)
+        // A reply can cross the history boundary and lose its preceding user message.
+        const duplicateWithoutUser = hadUser !== undefined && (!event.hasUser || !hadUser)
+        if (run.connected && event.spoken && !run.seen.has(event.key) && !duplicateWithoutUser) {
+          lines.push(event)
+        }
+        if (event.replyKey) {
+          run.replies.set(event.replyKey, Boolean(hadUser || event.hasUser))
+          if (run.replies.size > 128) run.replies.delete(run.replies.keys().next().value)
+        }
         run.seen.add(event.key)
         if (run.seen.size > 128) run.seen.delete(run.seen.values().next().value)
       }
       run.connected = true
       await display(readingStatus(run))
-      if (current === run && fresh && event.spoken && !run.muted) {
+      for (const event of lines) {
+        if (current !== run || run.muted) break
         run.playback = new AbortController()
         try {
+          run.playbackStatus = 'playing'
+          reportPlayback(event, 'playing')
           await play(event.spoken, run.target.rate, run.playback.signal)
           if (current === run && !run.playback.signal.aborted) {
             run.playbackFailed = false
+            run.playbackStatus = 'played'
+            run.completedPlaybacks += 1
+            reportPlayback(event, 'played')
             await display(readingStatus(run))
           }
         } catch {
           if (current === run && !run.playback.signal.aborted) {
             run.playbackFailed = true
+            run.playbackStatus = 'failed'
+            reportPlayback(event, 'failed')
             await display(readingStatus(run))
           }
         } finally {
+          if (run.playback.signal.aborted) {
+            run.playbackStatus = 'canceled'
+            reportPlayback(event, 'canceled')
+          }
           run.playback = null
         }
       }
@@ -259,7 +315,8 @@ export function registerVoiceCommands(orca, read = readTarget, play = speak, sen
       stop()
       current = {
         target: { ...target, rate }, stop: new AbortController(),
-        seen: new Set(), lastReply: null, connected: false, muted: false, playbackFailed: false
+        seen: new Set(), replies: new Map(), connected: false, muted: false,
+        playbackFailed: false, playbackStatus: 'waiting', completedPlaybacks: 0
       }
       const run = current
       void display('Voice Connecting')
@@ -314,6 +371,10 @@ export function registerVoiceCommands(orca, read = readTarget, play = speak, sen
     await stopReading()
     return { stopped: true }
   })
+  orca.panels?.handle('voice.playbackStatus', async () => ({
+    result: current?.playbackStatus ?? 'off',
+    completed: current?.completedPlaybacks ?? 0
+  }))
   orca.panels?.handle('voice.sessions', async ({ environment }, { signal }) => {
     const connections = await listConnections(signal)
     if (!connections.some(item => item.id === environment)) return { sessions: [], truncated: false }

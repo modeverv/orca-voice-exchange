@@ -14,7 +14,7 @@ type SessionList = { sessions: Session[]; truncated: boolean }
 type StartResult = { started?: boolean; message?: string }
 
 const connections = atom<Connection[]>([])
-const playbackMac = atom('This Mac')
+const playbackMac = atom('This computer')
 const autoInstructions = atom(false)
 const sessionLists = atom<Record<string, Session[]>>({})
 const environment = atom('local')

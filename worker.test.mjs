@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import { observation, registerVoiceCommands, sendVoiceInstructions, voiceInstructions } from './worker.mjs'
+import { observation, observations, registerVoiceCommands, sendVoiceInstructions, voiceInstructions } from './worker.mjs'
 
 const message = (role, text) => ({ kind: 'message', role, text })
 const prompt = message('user', '架空の返事をしてください。')
@@ -62,7 +62,8 @@ test('only the marked, completed assistant reply from the latest turn is eligibl
   const place = { state: 'done', lastAssistantMessage: reply.text }
   const page = { kind: 'chat', state: 'done', entries: [prompt, reply] }
   assert.equal(observation(place, page).spoken, phrase)
-  assert.equal(observation({ ...place, state: 'working' }, page), null)
+  assert.equal(observation({ ...place, state: 'working' }, page).spoken, phrase)
+  assert.equal(observation({ ...place, state: 'working' }, { ...page, kind: 'terminal' }), null)
   assert.equal(observation(place, { ...page, entries: [prompt, reply, prompt] }), null)
   assert.equal(observation(place, { ...page, entries: [reply] }), null)
   const link = message('assistant', '🔊 https://example.com')
@@ -96,6 +97,52 @@ test('a pending approval is spoken as a generic notice and resolved approval is 
   const page = { kind: 'chat', entries: [prompt, approval] }
   assert.equal(observation(place, page).spoken, '承認待ちです。')
   assert.equal(observation(place, { ...page, entries: [prompt, { ...approval, pending: false }] }), null)
+})
+
+test('a reply is read once even when the next question arrived before the poll', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const playbackLog = t.mock.method(console, 'info', () => {})
+  const commands = {}
+  const panels = {}
+  const played = []
+  const older = message('assistant', '🔊 古い返事です。')
+  const next = message('user', '次の質問です。')
+  const reply = message('assistant', '🔊 ' + phrase)
+  const draft = message('assistant', '🔊 まだ作業中です。')
+  const history = [message('user', '前の質問です。'), older, prompt]
+  let snapshot = { state: 'working', entries: history }
+  const orca = {
+    host: { call: async name => name === 'settings.get'
+      ? { settings: { rate: 350 } } : { value: { id: 'fixture', environment: 'paired' } } },
+    commands: { register: (id, fn) => { commands[id] = fn } },
+    panels: { handle: (id, fn) => { panels[id] = fn }, post() {} }
+  }
+  const dispose = registerVoiceCommands(orca, async () =>
+    observations({ state: snapshot.state }, { kind: 'chat', ...snapshot }),
+  async text => { played.push(text) })
+  t.after(dispose)
+  async function poll() {
+    t.mock.timers.tick(4000)
+    await setImmediate()
+  }
+
+  await commands['voice.toggle']()
+  await setImmediate()
+  assert.deepEqual(played, [])
+  snapshot = { state: 'working', entries: [...history, reply, next, draft] }
+  await poll()
+  await poll()
+  assert.deepEqual(played, [phrase])
+  assert.deepEqual(await panels['voice.playbackStatus'](), { result: 'played', completed: 1 })
+  const diagnostics = playbackLog.mock.calls.map(({ arguments: [line] }) => JSON.parse(line))
+  assert.match(diagnostics[0].reply, /^[a-f0-9]{64}$/)
+  assert.deepEqual(diagnostics, ['playing', 'played'].map(state => ({
+    event: 'voice.playback', reply: diagnostics[0].reply, state
+  })))
+
+  snapshot = { state: 'done', entries: [...history, reply, next, message('assistant', '🔊 次の返事です。')] }
+  await poll()
+  assert.deepEqual(played, [phrase, '次の返事です。'])
 })
 
 test('baseline, duplicate, mute, reconnect and stop suppress playback', async (t) => {

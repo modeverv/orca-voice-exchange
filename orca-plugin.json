@@ -5,7 +5,7 @@
   "publisher": "modeverv",
   "name": "Voice Exchange",
   "description": "Read marked Japanese replies from a local or paired remote Orca session on macOS, Linux, or Windows.",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "author": { "name": "modeverv", "url": "https://github.com/modeverv" },
   "repository": "https://github.com/modeverv/orca-voice-exchange",
   "license": "MIT",

@@ -26,10 +26,10 @@ Use Orca **1.4.314 or later**. Install the speech engine on the computer that pl
 Install Voice Exchange from the Orca community catalog or use the release tag:
 
 ```sh
-orca plugin install modeverv/orca-voice-exchange --ref v0.2.7
+orca plugin install modeverv/orca-voice-exchange --ref v0.2.8
 ```
 
-Use `orca-ide` in the command on Linux. Linux and Windows playback are experimental in this release.
+Use `orca-ide` in the command on Linux. See the device verification results below.
 
 Orca shows the worker permissions before it installs the plugin. Review them and follow Orca's approval prompt.
 
@@ -47,6 +47,11 @@ To opt out, disable **Send voice instructions on start** in Voice Exchange setti
 For example: `🔊 テストが完了しました。` The plugin reads the first marked line of a completed reply. In a chat it can also read a marked pending question or a fixed notice for a pending approval. Approve actions in Orca.
 
 Use **Stop reading** on the old computer before turning playback on elsewhere. The status bar also stops or resumes the saved session. Set the rate under **Settings → Plugins → Voice Exchange → Speech rate**, then restart playback to apply it.
+
+## Voice input
+
+[Push to Talk](https://github.com/modeverv/orca-push-to-talk) is a separate Orca plugin for recording,
+transcribing, and sending voice messages.
 
 ## Access and delivery
 
@@ -67,11 +72,11 @@ GitHub Actions runs the worker tests on all three desktop platforms, plus speech
 engine tests for Open JTalk with a virtual ALSA output and Windows System.Speech
 with the runner's installed English voice.
 
-This release was checked against real Orca runtimes for Linux
-local session listing and Linux listeners browsing paired Linux and macOS
-servers. The listening computer chooses its own speech engine in every case.
-Japanese playback on a Windows speaker and playback through a physical Linux
-audio device still need desktop checks.
+### Verified on real devices
+
+- **macOS:** A MacBook Pro listener read replies from a paired MacBook Pro running the source chat. The listener confirmed hearing the Japanese speech.
+- **Windows:** A Lenovo ThinkBook running a development build read a Japanese reply from a paired MacBook Pro using Microsoft Haruka Desktop. The listener confirmed hearing the reply, and the Windows worker log recorded playback start and completion for that same reply. This build includes Windows CLI discovery and reply-completion fixes beyond v0.2.7.
+- **Linux:** A Linux Orca runtime listed local sessions and sessions on paired Linux and macOS hosts. Japanese speech output was captured through a virtual audio device in Docker. Physical Linux speaker playback remains unverified.
 
 For a desktop check, pair the source server, start reading one chat on the
 listening computer, and send a message asking for a new marked Japanese reply.
